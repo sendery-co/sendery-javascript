@@ -24,7 +24,11 @@ export interface EventTypeReceipt {
 }
 export type Variables = Record<
     string,
-    string | number | boolean | Record<string, string | number | boolean>[]
+    | string
+    | number
+    | boolean
+    | null
+    | Record<string, string | number | boolean | null>[]
 >;
 export interface Attachment {
     filename: string;

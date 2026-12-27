@@ -280,3 +280,28 @@ test("render rejects incomplete content and reports quota errors", async (t) => 
         (e) => e.code === "render_limit_exceeded" && !e.retryable,
     );
 });
+
+test("sending and rendering preserve null variables and line-item cells", async (t) => {
+    const data = {
+        name: null,
+        zero: 0,
+        enabled: false,
+        items: [{ name: "Book", quantity: null, amount: null }],
+    };
+    const paths = [];
+    t.mock.method(globalThis, "fetch", async (url, options) => {
+        paths.push(new URL(url).pathname);
+        assert.deepEqual(JSON.parse(options.body).data, data);
+        return url.endsWith("/render")
+            ? Response.json({
+                  subject: "Hello",
+                  html: "<p>Hello</p>",
+                  text: "Hello",
+              })
+            : Response.json({ id: "msg", status: "queued" }, { status: 202 });
+    });
+    const client = new Sendery("key");
+    await client.send({ to: "a@example.com", template: "welcome", data });
+    await client.render({ template: "welcome", data });
+    assert.deepEqual(paths, ["/api/v1/emails", "/api/v1/emails/render"]);
+});
