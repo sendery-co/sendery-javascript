@@ -373,3 +373,58 @@ export class Sendery {
         return data;
     }
 }
+
+/** Authenticate a webhook before parsing the raw request body. */
+export async function verifyWebhook(
+    secret: string,
+    body: string | Uint8Array,
+    headers: Headers | Record<string, string>,
+): Promise<boolean> {
+    const values = headers instanceof Headers ? headers : new Headers(headers);
+    const id = values.get("webhook-id");
+    const timestamp = values.get("webhook-timestamp");
+    const signatures = values.get("webhook-signature");
+    if (
+        !id ||
+        !timestamp ||
+        !signatures ||
+        !secret.startsWith("whsec_") ||
+        !/^\d{10}$/.test(timestamp) ||
+        Math.abs(Math.floor(Date.now() / 1000) - Number(timestamp)) > 300
+    )
+        return false;
+    try {
+        const decode = (text: string) =>
+            Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+        const bytes = decode(secret.slice(6));
+        if (bytes.length !== 32) return false;
+        const key = await crypto.subtle.importKey(
+            "raw",
+            bytes,
+            { name: "HMAC", hash: "SHA-256" },
+            false,
+            ["verify"],
+        );
+        const encoder = new TextEncoder();
+        const prefix = encoder.encode(id + "." + timestamp + ".");
+        const raw = typeof body === "string" ? encoder.encode(body) : body;
+        const input = new Uint8Array(prefix.length + raw.length);
+        input.set(prefix);
+        input.set(raw, prefix.length);
+        for (const part of signatures.split(" ")) {
+            if (
+                /^v1,[A-Za-z0-9+/]{43}=$/.test(part) &&
+                (await crypto.subtle.verify(
+                    "HMAC",
+                    key,
+                    decode(part.slice(3)),
+                    input,
+                ))
+            )
+                return true;
+        }
+    } catch {
+        return false;
+    }
+    return false;
+}
